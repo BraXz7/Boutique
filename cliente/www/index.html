@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>VG Boutique</title>
+<style>
+  :root { --rosa:#c2185b; --rosa-claro:#fce4ec; --dorado:#b8893a; --gris:#6b6b6b; --borde:#eee; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  body { margin:0; font-family:system-ui,-apple-system,Roboto,sans-serif; background:#fff; color:#222; }
+  header { text-align:center; padding:14px 12px 8px; background:linear-gradient(#fce4ec,#fff); }
+  header img { width:84px; height:84px; border-radius:50%; }
+  header p { margin:4px 0 0; font-family:Georgia,serif; font-style:italic; color:var(--gris); font-size:14px; }
+  .barra { position:sticky; top:0; background:#fff; z-index:5; padding:8px 12px; border-bottom:1px solid var(--borde); }
+  .barra input { width:100%; padding:10px 14px; border:1px solid var(--borde); border-radius:22px; font-size:16px; background:#f7f7f7; }
+  .chips { display:flex; gap:8px; overflow-x:auto; padding:8px 0 2px; }
+  .chips button { flex-shrink:0; border:1px solid var(--rosa); background:#fff; color:var(--rosa); padding:6px 14px; border-radius:18px; font-size:14px; }
+  .chips button.activo { background:var(--rosa); color:#fff; }
+  main { padding:12px; }
+  .grid { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  .card { border:1px solid var(--borde); border-radius:12px; overflow:hidden; background:#fff; }
+  .card img { width:100%; aspect-ratio:3/4; object-fit:cover; display:block; background:var(--rosa-claro); }
+  .card .cuerpo { padding:8px 10px 10px; font-size:14px; }
+  .card .cuerpo b { display:block; line-height:1.25; margin-bottom:2px; }
+  .card small { color:var(--gris); display:block; }
+  .precio { color:var(--rosa); font-weight:700; margin-top:4px; }
+  .vacio { text-align:center; color:var(--gris); padding:50px 10px; }
+  footer { text-align:center; color:var(--gris); font-size:12px; padding:18px 20px 30px; line-height:1.5; }
+  .modal { position:fixed; inset:0; background:#000a; z-index:10; display:flex; align-items:flex-end; }
+  .hoja { background:#fff; width:100%; max-height:94vh; overflow:auto; border-radius:18px 18px 0 0; }
+  .hoja img { width:100%; max-height:62vh; object-fit:contain; background:#f4f4f4; display:block; }
+  .hoja .det { padding:14px 16px 20px; }
+  .hoja h2 { margin:0 0 4px; font-size:19px; }
+  .btn-wa { display:block; text-align:center; text-decoration:none; background:#25d366; color:#fff; font-weight:700; padding:14px; border-radius:12px; margin-top:12px; font-size:16px; }
+  .cerrar { background:none; border:0; color:var(--gris); width:100%; padding:12px; font-size:15px; }
+</style>
+</head>
+<body>
+<header>
+  <img src="logo.png" alt="VG">
+  <p>La moda está en ti...</p>
+</header>
+<div class="barra">
+  <input id="buscar" placeholder="Buscar vestido, color, talla…">
+  <div class="chips" id="chips"></div>
+</div>
+<main><div id="contenido"><div class="vacio">Cargando catálogo…</div></div></main>
+<footer>
+  Nos ubicamos en Meoqui · No contamos con local establecido<br>
+  No hay cambios ni devoluciones
+</footer>
+<div id="modal-root"></div>
+
+<script type="module">
+import { firebaseConfig, WHATSAPP } from './firebase-config.js';
+import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
+import { getFirestore, collection, onSnapshot } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
+
+const db = getFirestore(initializeApp(firebaseConfig));
+const $ = s => document.querySelector(s);
+const esc = t => String(t ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const precioTxt = n => Number(n) ? '$' + Number(n).toLocaleString('es-MX') : 'Consultar precio';
+
+let productos = [];
+let categoria = 'Todo';
+let texto = '';
+
+onSnapshot(collection(db, 'productos'), snap => {
+  productos = snap.docs.map(d => ({ id: d.id, ...d.data() }))
+    .filter(p => p.visible !== false && Number(p.stock) > 0)
+    .sort((a, b) => (b.creado?.seconds || 0) - (a.creado?.seconds || 0));
+  pintar();
+}, () => {
+  $('#contenido').innerHTML = '<div class="vacio">No se pudo cargar el catálogo.<br>Revisa tu conexión a internet.</div>';
+});
+
+$('#buscar').oninput = e => { texto = e.target.value.toLowerCase(); pintar(); };
+
+function pintar() {
+  const cats = ['Todo', ...new Set(productos.map(p => p.categoria).filter(Boolean))];
+  if (!cats.includes(categoria)) categoria = 'Todo';
+  $('#chips').innerHTML = cats.map(c => `<button class="${c === categoria ? 'activo' : ''}" data-c="${esc(c)}">${esc(c)}</button>`).join('');
+  document.querySelectorAll('#chips button').forEach(b => b.onclick = () => { categoria = b.dataset.c; pintar(); });
+
+  const lista = productos.filter(p =>
+    (categoria === 'Todo' || p.categoria === categoria) &&
+    [p.nombre, p.color, p.talla, p.categoria].join(' ').toLowerCase().includes(texto));
+
+  $('#contenido').innerHTML = lista.length
+    ? `<div class="grid">${lista.map(p => `
+        <div class="card" data-id="${p.id}">
+          <img src="${p.foto}" loading="lazy">
+          <div class="cuerpo"><b>${esc(p.nombre)}</b>
+            <small>${[p.talla && 'Talla ' + p.talla, p.color].filter(Boolean).map(esc).join(' · ')}</small>
+            <div class="precio">${precioTxt(p.precio)}</div></div>
+        </div>`).join('')}</div>`
+    : `<div class="vacio">No hay prendas disponibles por ahora.</div>`;
+  document.querySelectorAll('.card').forEach(c => c.onclick = () => abrir(c.dataset.id));
+}
+
+function abrir(id) {
+  const p = productos.find(x => x.id === id); if (!p) return;
+  const msg = `Hola, me interesa: ${p.nombre}` +
+    `${p.talla ? ' (Talla ' + p.talla + ')' : ''}${p.color ? ', color ' + p.color : ''}` +
+    `${Number(p.precio) ? ' - ' + precioTxt(p.precio) : ''}. ¿Sigue disponible?`;
+  const n = String(WHATSAPP).replace(/\D/g, '');
+  const url = `https://wa.me/${n.length === 10 ? '52' + n : n}?text=${encodeURIComponent(msg)}`;
+  $('#modal-root').innerHTML = `
+    <div class="modal" id="fondo"><div class="hoja">
+      <img src="${p.foto}">
+      <div class="det">
+        <h2>${esc(p.nombre)}</h2>
+        <small style="color:var(--gris)">${[p.talla && 'Talla ' + p.talla, p.color].filter(Boolean).map(esc).join(' · ')}</small>
+        <div class="precio" style="font-size:20px">${precioTxt(p.precio)}</div>
+        <a class="btn-wa" href="${url}" target="_blank" rel="noopener">💬 Me interesa · Pedir por WhatsApp</a>
+        <button class="cerrar" id="cerrar">Cerrar</button>
+      </div></div></div>`;
+  $('#cerrar').onclick = () => { $('#modal-root').innerHTML = ''; };
+  $('#fondo').onclick = e => { if (e.target.id === 'fondo') $('#modal-root').innerHTML = ''; };
+}
+</script>
+</body>
+</html>
